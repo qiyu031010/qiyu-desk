@@ -898,6 +898,8 @@ html body :is(.mdrop.qbottom, .mdrop.qwin, .mdrop.qexp) .qposebody > .qgrp[data-
     display:none;flex-direction:column;gap:7px;padding:16px;box-sizing:border-box;
     background:#131d2ef5;border:1px solid #4da3ff44;border-radius:14px;
     backdrop-filter:blur(14px);box-shadow:0 16px 48px #000b;color:#e8eef8;font-size:12px}
+  /* v174：加密成品的解锁是必经第一步，公告(10000)会盖住 9999 的解锁按钮 */
+  #qUnlock{z-index:10001}
   #qPackTitle,#qUnlockTitle{font-size:14px;font-weight:600;color:#eaf1fb}
   #qPack .qpack-lb{font-size:10px;color:#8b95a8;letter-spacing:.05em;margin-top:3px}
   #qPack select,#qPack input[type=password],#qPack input[type=text],#qUnlock input[type=password]{
@@ -9180,6 +9182,9 @@ APP下载：<a class="abLink" href="https://pan.quark.cn/s/64162a43d0a7" target=
   /* v91：打包成品。opts = {scope:'single'|'all', index, motion, scenes, state, enc, pass} */
   async function exportHTML(opts) {
     opts = opts || {};
+    /* v174：导出成品是 cloneNode 静态快照，克隆里的下拉可以单独归位，但编辑器
+       这边若正停在「提级态」（挂在 body、z=弹框+1），不收就会残留一层浮窗。 */
+    try { if (window.__qCloseTargetPop) window.__qCloseTargetPop(); } catch (e) { }
     const v23 = window.__v23;
     const roots = v23 ? v23.models : [];
     let picked;
@@ -9273,7 +9278,9 @@ APP下载：<a class="abLink" href="https://pan.quark.cn/s/64162a43d0a7" target=
       const cbb = clone.querySelector('#qBallBar');
       if (cbb) { cbb.innerHTML = ''; cbb.style.display = 'none'; }
       const ctp = clone.querySelector('#qTargetPop');
-      if (ctp) { ctp.style.display = 'none'; ctp.removeAttribute('data-key'); ctp.removeAttribute('data-anchor'); }
+      if (ctp) { ctp.style.display = 'none'; ctp.style.zIndex = '';
+        if (cmr && ctp.parentNode !== cmr) cmr.appendChild(ctp);   // v174：导出时正提级就归位
+        ctp.removeAttribute('data-key'); ctp.removeAttribute('data-anchor'); }
         const cmt = clone.querySelector('#btnMotionTarget');
         if (cmt) cmt.textContent = '套用给 · 模型1 ▾';
         clone.querySelectorAll('.qact-trig:not(#qPackScopeBtn)').forEach(t => {
@@ -11531,7 +11538,43 @@ function boot() {
 
   /* v89：动作套用给谁 —— 短胶囊弹框，贴顶部菜单栏下方 */
   const TP = $('qTargetPop'), TL = $('qTargetPopList');
-  function closeTargetPop(){ if (TP) TP.style.display = 'none'; }
+  /* v174：自绘下拉挂在 #menuRoot(z=100) 内，而打包设置 / 管理文件等模态弹框
+     是 3000~9999 的独立层叠上下文 —— 从弹框里的「▾」触发时，下拉会被弹框
+     自己盖在下面。这里临时把同一个下拉框挪到 body 并抬到弹框之上，
+     关掉后放回菜单层，仍走 front() 的置顶体系，拖动功能不变。 */
+  function anchorZ(anchor) {
+    let n = anchor && anchor.parentElement, z = 0;
+    while (n && n !== D.body && n !== D.documentElement) {
+      const cs = getComputedStyle(n);
+      if (cs.position !== 'static' && cs.zIndex !== 'auto')
+        z = Math.max(z, parseInt(cs.zIndex, 10) || 0);
+      n = n.parentElement;
+    }
+    return z;
+  }
+  function liftPop(anchor) {
+    if (!TP) return;
+    const z = anchorZ(anchor), rt = $('menuRoot');
+    if (z >= 999) {
+      TP.__qModalZ = z + 1;
+      if (TP.parentNode !== D.body) D.body.appendChild(TP);
+      TP.style.zIndex = String(z + 1);
+    } else {
+      TP.__qModalZ = 0;
+      if (rt && TP.parentNode !== rt) rt.appendChild(TP);
+      TP.style.zIndex = '';
+    }
+  }
+  function closeTargetPop(){
+    if (!TP) return;
+    TP.style.display = 'none';
+    if (TP.__qModalZ) {
+      TP.__qModalZ = 0;
+      const rt = $('menuRoot');
+      if (rt && TP.parentNode !== rt) rt.appendChild(TP);
+      TP.style.zIndex = '';
+    }
+  }
   /* v92：作用于谁 / 套用给谁 / 打包范围 —— 全部自绘下拉框，不调用系统 select。
      同一个 #qTargetPop 弹框按触发者切换模式，贴触发条下方展开。 */
   let popAnchor = null, popKey = '';
@@ -11653,6 +11696,7 @@ function boot() {
         (anchor && anchor.id || '')) { closeTargetPop(); return; }
     TP.dataset.key = popKey; TP.dataset.anchor = anchor && anchor.id || '';
     TP.style.display = 'flex';
+    liftPop(anchor);
     renderPop();
   }
   [['btnMotionTarget', 'motion'], ['btnActiveFree', 'active'],
@@ -11662,6 +11706,7 @@ function boot() {
   const sb = $('qPackScopeBtn');
   if (sb) sb.onclick = ev => { ev.stopPropagation(); openTargetPop('scope', ev.currentTarget); };
   syncActive();
+  W.__qCloseTargetPop = closeTargetPop;   // v174：导出等外部流程可统一收起并归位
   const tpc = $('qTargetPopClose'); if (tpc) tpc.onclick = closeTargetPop;
   /* v119：轮盘的「加 ▾」触发条复用同一套自绘下拉，不调用系统 select */
   const wsb = $('qWheelSign');
@@ -12486,6 +12531,12 @@ function boot() {
   const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
   const cornersOf = k => D.querySelectorAll('.qwin-corner[data-k="' + k + '"]');
   const front = d => {
+    /* v174：临时抬到模态弹框之上的自绘下拉不接受 110~129 回卷 */
+    if (d && d.__qModalZ) {
+      d.style.zIndex = String(d.__qModalZ);
+      cornersOf((d.id || '').replace(/^drop-/, '')).forEach(c => { c.style.zIndex = d.__qModalZ; });
+      return;
+    }
     /* v138：窗口层级 110~129 —— 高于一级菜单栏（auto/0），低于下拉（130）。
        到顶后按当前顺序整体回卷一次，仍保持「越晚打开越在上面」。 */
     if (topZ >= 128) {

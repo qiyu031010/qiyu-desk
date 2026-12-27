@@ -11538,10 +11538,11 @@ function boot() {
 
   /* v89：动作套用给谁 —— 短胶囊弹框，贴顶部菜单栏下方 */
   const TP = $('qTargetPop'), TL = $('qTargetPopList');
-  /* v174：自绘下拉挂在 #menuRoot(z=100) 内，而打包设置 / 管理文件等模态弹框
-     是 3000~9999 的独立层叠上下文 —— 从弹框里的「▾」触发时，下拉会被弹框
-     自己盖在下面。这里临时把同一个下拉框挪到 body 并抬到弹框之上，
-     关掉后放回菜单层，仍走 front() 的置顶体系，拖动功能不变。 */
+  /* v174：自绘下拉挂在 #menuRoot(z=100) 内，而「下拉菜单」形态的二级菜单是
+     z=130!important，打包设置 / 确认框等模态弹框又是 3000~9999 的独立层叠上下文
+     —— 从这些容器里的「▾」触发时，下拉会被容器自己盖在下面，完全点不动。
+     这里临时把同一个下拉框挪到 body 并抬到容器之上，关掉后放回菜单层，
+     仍走 front() 的置顶体系，拖动功能不变。 */
   function anchorZ(anchor) {
     let n = anchor && anchor.parentElement, z = 0;
     while (n && n !== D.body && n !== D.documentElement) {
@@ -11555,10 +11556,13 @@ function boot() {
   function liftPop(anchor) {
     if (!TP) return;
     const z = anchorZ(anchor), rt = $('menuRoot');
-    if (z >= 999) {
-      TP.__qModalZ = z + 1;
+    /* 100 是菜单层自身，不算「盖住下拉的容器」；130 是下拉菜单，110~129 是
+       悬浮窗与轮盘，3000+ 是模态弹框 —— 一律抬到它们之上。 */
+    if (z > 100) {
+      const top = Math.max(z + 1, 131);
+      TP.__qModalZ = top;
       if (TP.parentNode !== D.body) D.body.appendChild(TP);
-      TP.style.zIndex = String(z + 1);
+      TP.style.zIndex = String(top);
     } else {
       TP.__qModalZ = 0;
       if (rt && TP.parentNode !== rt) rt.appendChild(TP);
